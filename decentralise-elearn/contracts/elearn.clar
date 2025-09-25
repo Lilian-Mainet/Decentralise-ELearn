@@ -241,6 +241,104 @@
     )
 )
 
+;; Discussion Forum
+(define-public (create-discussion-post
+        (course-id uint)
+        (content (string-ascii 500))
+    )
+    (let (
+            (enrollment (get-enrollment tx-sender course-id))
+            (post-id (var-get next-post-id))
+        )
+        (match enrollment
+            enrollment-data (begin
+                (map-set course-discussions {
+                    course-id: course-id,
+                    post-id: post-id,
+                } {
+                    author: tx-sender,
+                    content: content,
+                    timestamp: stacks-block-height,
+                    replies: (list),
+                    upvotes: u0,
+                })
+                (var-set next-post-id (+ post-id u1))
+                (ok post-id)
+            )
+            err-unauthorized
+        )
+    )
+)
+
+(define-public (upvote-post
+        (course-id uint)
+        (post-id uint)
+    )
+    (let ((post (get-discussion-post course-id post-id)))
+        (match post
+            post-data (ok (map-set course-discussions {
+                course-id: course-id,
+                post-id: post-id,
+            }
+                (merge post-data { upvotes: (+ (get upvotes post-data) u1) })
+            ))
+            err-not-found
+        )
+    )
+)
+
+;; Instructor Earnings Management
+(define-public (withdraw-earnings (amount uint))
+    (let ((instructor-data (get-instructor tx-sender)))
+        (match instructor-data
+            data (let ((current-earnings (get total-earnings data)))
+                (if (>= current-earnings amount)
+                    (begin
+                        (try! (stx-transfer? amount contract-owner tx-sender))
+                        (ok (map-set instructor-details { instructor: tx-sender }
+                            (merge data { total-earnings: (- current-earnings amount) })
+                        ))
+                    )
+                    err-insufficient-balance
+                )
+            )
+            err-not-found
+        )
+    )
+)
+
+;; Achievement System
+(define-public (award-achievement
+        (student principal)
+        (achievement (string-ascii 50))
+    )
+    (if (is-eq tx-sender contract-owner)
+        (let ((profile (get-student-profile student)))
+            (match profile
+                profile-data (ok (map-set student-profiles { student: student }
+                    (merge profile-data { achievements: (unwrap!
+                        (as-max-len?
+                            (append (get achievements profile-data) achievement)
+                            u10
+                        )
+                        err-invalid-input
+                    ) }
+                    )))
+                err-not-found
+            )
+        )
+        err-unauthorized
+    )
+)
+
+;; Platform Fee Management
+(define-public (set-platform-fee (new-fee uint))
+    (if (and (is-eq tx-sender contract-owner) (<= new-fee u100))
+        (ok (var-set platform-fee-percentage new-fee))
+        err-unauthorized
+    )
+)
+
 ;; private functions
 ;;
 
