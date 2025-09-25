@@ -133,7 +133,113 @@
 )
 
 ;; public functions
-;;
+
+;; Student Profile Management
+(define-public (create-student-profile (name (string-ascii 50)))
+    (let ((existing-profile (get-student-profile tx-sender)))
+        (if (is-some existing-profile)
+            err-already-exists
+            (ok (map-set student-profiles { student: tx-sender } {
+                name: name,
+                completed-courses: u0,
+                total-spent: u0,
+                achievements: (list),
+                joined-at: stacks-block-height,
+                preferences: (list),
+            }))
+        )
+    )
+)
+
+(define-public (update-student-preferences (preferences (list 5 (string-ascii 50))))
+    (let ((profile (get-student-profile tx-sender)))
+        (match profile
+            profile-data (ok (map-set student-profiles { student: tx-sender }
+                (merge profile-data { preferences: preferences })
+            ))
+            err-not-found
+        )
+    )
+)
+
+;; Course Progress Tracking
+(define-public (update-progress
+        (course-id uint)
+        (progress uint)
+    )
+    (let ((enrollment (get-enrollment tx-sender course-id)))
+        (match enrollment
+            enrollment-data (ok (map-set enrollments {
+                student: tx-sender,
+                course-id: course-id,
+            }
+                (merge enrollment-data {
+                    progress: progress,
+                    last-accessed: stacks-block-height,
+                })
+            ))
+            err-not-found
+        )
+    )
+)
+
+;; Certificate Generation
+(define-public (generate-certificate
+        (course-id uint)
+        (certificate-hash (string-ascii 64))
+    )
+    (let ((enrollment (get-enrollment tx-sender course-id)))
+        (match enrollment
+            enrollment-data (if (get completed enrollment-data)
+                (ok (map-set enrollments {
+                    student: tx-sender,
+                    course-id: course-id,
+                }
+                    (merge enrollment-data { completion-certificate: (some certificate-hash) })
+                ))
+                err-unauthorized
+            )
+            err-not-found
+        )
+    )
+)
+
+;; Course Management
+(define-public (create-course
+        (title (string-ascii 100))
+        (price uint)
+        (content-hash (string-ascii 64))
+        (category (string-ascii 50))
+        (description (string-ascii 500))
+        (prerequisites (list 10 uint))
+    )
+    (let (
+            (course-id (var-get next-course-id))
+            (instructor (get-instructor tx-sender))
+        )
+        (if (is-none instructor)
+            err-unauthorized
+            (begin
+                (map-set courses { course-id: course-id } {
+                    title: title,
+                    instructor: tx-sender,
+                    price: price,
+                    content-hash: content-hash,
+                    is-active: true,
+                    category: category,
+                    description: description,
+                    total-students: u0,
+                    average-rating: u0,
+                    total-ratings: u0,
+                    prerequisites: prerequisites,
+                    created-at: stacks-block-height,
+                })
+                (var-set next-course-id (+ course-id u1))
+                (ok course-id)
+            )
+        )
+    )
+)
 
 ;; private functions
 ;;
